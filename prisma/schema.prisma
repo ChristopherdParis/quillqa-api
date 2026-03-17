@@ -1,0 +1,288 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TenantPlan {
+  starter
+  team
+  business
+}
+
+enum TenantStatus {
+  trial
+  active
+  suspended
+}
+
+enum TenantUserRole {
+  owner
+  manager
+  staff
+}
+
+enum StockMovementType {
+  PURCHASE_RECEIPT
+  SALE_SHIPMENT
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+  TRANSFER_OUT
+  TRANSFER_IN
+}
+
+enum PurchaseOrderStatus {
+  OPEN
+  RECEIVED
+  CANCELLED
+}
+
+enum SalesOrderStatus {
+  OPEN
+  SHIPPED
+  CANCELLED
+}
+
+model Tenant {
+  id         String       @id @default(uuid())
+  name       String       @unique
+  slug       String       @unique
+  ownerEmail String       @map("owner_email")
+  plan       TenantPlan   @default(starter)
+  status     TenantStatus @default(trial)
+  createdAt  DateTime     @default(now()) @map("created_at")
+  updatedAt  DateTime     @updatedAt @map("updated_at")
+
+  categories       Category[]
+  products         Product[]
+  warehouses       Warehouse[]
+  stockLevels      StockLevel[]
+  stockMovements   StockMovement[]
+  purchaseOrders   PurchaseOrder[]
+  salesOrders      SalesOrder[]
+  suppliers        Supplier[]
+  customers        Customer[]
+  users            TenantUser[]
+
+  @@index([name], map: "idx_tenants_name")
+  @@index([slug], map: "idx_tenants_slug")
+  @@index([status], map: "idx_tenants_status")
+  @@map("tenants")
+}
+
+model TenantUser {
+  id           String         @id @default(uuid())
+  tenantId     String         @map("tenant_id")
+  tenant       Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  fullName     String         @map("full_name")
+  email        String
+  role         TenantUserRole @default(staff)
+  isActive     Boolean        @default(true) @map("is_active")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  @@unique([tenantId, email], map: "uq_tenant_users_tenant_email")
+  @@index([tenantId], map: "idx_tenant_users_tenant_id")
+  @@map("tenant_users")
+}
+
+model Category {
+  id          String   @id @default(uuid())
+  tenantId    String   @map("tenant_id")
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  products Product[]
+
+  @@unique([tenantId, name], map: "uq_categories_tenant_name")
+  @@index([tenantId], map: "idx_categories_tenant_id")
+  @@map("categories")
+}
+
+model Product {
+  id           String    @id @default(uuid())
+  tenantId     String    @map("tenant_id")
+  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  categoryId   String?   @map("category_id")
+  category     Category? @relation(fields: [categoryId], references: [id])
+  sku          String
+  name         String
+  description  String?
+  unit         String
+  unitCost     Float     @default(0) @map("unit_cost")
+  unitSale     Float     @default(0) @map("unit_sale")
+  reorderPoint Int       @default(0) @map("reorder_point")
+  isActive     Boolean   @default(true) @map("is_active")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  stockLevels    StockLevel[]
+  stockMovements StockMovement[]
+  purchaseLines  PurchaseOrderLine[]
+  salesLines     SalesOrderLine[]
+
+  @@unique([tenantId, sku], map: "uq_products_tenant_sku")
+  @@index([tenantId, sku], map: "idx_products_tenant_sku")
+  @@index([tenantId, categoryId], map: "idx_products_tenant_category")
+  @@map("products")
+}
+
+model Warehouse {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  isDefault Boolean  @default(false) @map("is_default")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  stockLevels    StockLevel[]
+  stockMovements StockMovement[]
+  purchaseOrders PurchaseOrder[]
+  salesOrders    SalesOrder[]
+
+  @@unique([tenantId, name], map: "uq_warehouses_tenant_name")
+  @@index([tenantId, isDefault], map: "idx_warehouses_tenant_default")
+  @@map("warehouses")
+}
+
+model StockLevel {
+  id             String   @id @default(uuid())
+  tenantId       String   @map("tenant_id")
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productId      String   @map("product_id")
+  product        Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  warehouseId    String   @map("warehouse_id")
+  warehouse      Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  quantityOnHand Int      @default(0) @map("quantity_on_hand")
+  reservedQty    Int      @default(0) @map("reserved_qty")
+  lastUpdated    DateTime @default(now()) @map("last_updated")
+
+  @@unique([tenantId, productId, warehouseId], map: "uq_stock_levels_tenant_product_warehouse")
+  @@index([tenantId, productId, warehouseId], map: "idx_stock_levels_tenant_product_warehouse")
+  @@map("stock_levels")
+}
+
+model StockMovement {
+  id            String            @id @default(uuid())
+  tenantId      String            @map("tenant_id")
+  tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productId     String            @map("product_id")
+  product       Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  warehouseId   String            @map("warehouse_id")
+  warehouse     Warehouse         @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  type          StockMovementType
+  quantity      Int
+  referenceType String?           @map("reference_type")
+  referenceId   String?           @map("reference_id")
+  unitCost      Float             @default(0) @map("unit_cost")
+  createdAt     DateTime          @default(now()) @map("created_at")
+
+  @@index([tenantId, createdAt], map: "idx_stock_movements_tenant_created_at")
+  @@index([tenantId, productId], map: "idx_stock_movements_tenant_product")
+  @@map("stock_movements")
+}
+
+model Supplier {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  email     String?
+  phone     String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  purchaseOrders PurchaseOrder[]
+
+  @@map("suppliers")
+}
+
+model Customer {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  email     String?
+  phone     String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  salesOrders SalesOrder[]
+
+  @@map("customers")
+}
+
+model PurchaseOrder {
+  id          String              @id @default(uuid())
+  tenantId    String              @map("tenant_id")
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  supplierId  String?             @map("supplier_id")
+  supplier    Supplier?           @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  warehouseId String              @map("warehouse_id")
+  warehouse   Warehouse           @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  status      PurchaseOrderStatus @default(OPEN)
+  createdAt   DateTime            @default(now()) @map("created_at")
+
+  lines       PurchaseOrderLine[]
+
+  @@index([tenantId], map: "idx_purchase_orders_tenant_id")
+  @@index([supplierId], map: "idx_purchase_orders_supplier")
+  @@index([warehouseId], map: "idx_purchase_orders_warehouse")
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderLine {
+  id              String          @id @default(uuid())
+  purchaseOrderId String          @map("purchase_order_id")
+  purchaseOrder   PurchaseOrder   @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  productId       String          @map("product_id")
+  product         Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity        Int
+  unitCost        Float           @map("unit_cost")
+
+  @@index([purchaseOrderId], map: "idx_purchase_order_lines_purchase_order")
+  @@index([productId], map: "idx_purchase_order_lines_product")
+  @@map("purchase_order_lines")
+}
+
+model SalesOrder {
+  id          String           @id @default(uuid())
+  tenantId    String           @map("tenant_id")
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customerId  String?          @map("customer_id")
+  customer    Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  warehouseId String           @map("warehouse_id")
+  warehouse   Warehouse        @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  status      SalesOrderStatus @default(OPEN)
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  lines       SalesOrderLine[]
+
+  @@index([tenantId], map: "idx_sales_orders_tenant_id")
+  @@index([customerId], map: "idx_sales_orders_customer")
+  @@index([warehouseId], map: "idx_sales_orders_warehouse")
+  @@map("sales_orders")
+}
+
+model SalesOrderLine {
+  id            String      @id @default(uuid())
+  salesOrderId  String      @map("sales_order_id")
+  salesOrder    SalesOrder  @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  productId     String      @map("product_id")
+  product       Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity      Int
+  unitPrice     Float       @default(0) @map("unit_price")
+
+  @@index([salesOrderId], map: "idx_sales_order_lines_sales_order")
+  @@index([productId], map: "idx_sales_order_lines_product")
+  @@map("sales_order_lines")
+}
